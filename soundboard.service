@@ -1,0 +1,15 @@
+[Unit]
+Description=Discord soundboard remote
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Change YOUR_USER (twice) to your username on the Pi
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/discord-soundboard-remote
+ExecStart=/home/YOUR_USER/discord-soundboard-remote/.venv/bin/python soundboard.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

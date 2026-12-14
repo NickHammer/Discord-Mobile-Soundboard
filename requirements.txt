@@ -1,0 +1,5 @@
+# [voice] pulls in the voice-connection extras. Discord has required its DAVE
+# encryption for all voice connections since March 2026. DAVE support (the
+# `davey` package) arrived in discord.py 2.7.0, so 2.6.x cannot join voice.
+discord.py[voice]>=2.7.1
+aiohttp>=3.9

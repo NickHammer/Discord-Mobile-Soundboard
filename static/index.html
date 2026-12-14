@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Soundboard">
+<meta name="theme-color" content="#16171c">
+<title>Soundboard</title>
+<style>
+  :root {
+    --bg: #16171c;
+    --panel: #22242c;
+    --panel-hi: #2d3039;
+    --text: #eceef3;
+    --muted: #8d92a0;
+    --accent: #6c7cff;
+    --ok: #3ccf8e;
+    --bad: #ff5f6d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 24px); }
+
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .status { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .status span.on { color: var(--text); }
+  .pill { border: 0; border-radius: 999px; padding: 8px 14px; background: var(--panel-hi);
+    color: var(--text); font: inherit; font-weight: 600; }
+  .pill:active { transform: scale(.96); }
+
+  input[type=search] { width: 100%; padding: 11px 14px; margin-bottom: 14px; border-radius: 12px;
+    border: 1px solid var(--panel-hi); background: var(--panel); color: var(--text); font: inherit; }
+
+  h2, summary { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); margin: 18px 2px 10px; }
+  summary { cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸ "; }
+  details[open] summary::before { content: "▾ "; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .sound { aspect-ratio: 1 / .82; border: 0; border-radius: 16px; background: var(--panel);
+    color: var(--text); font: inherit; padding: 8px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; transition: background .15s, transform .08s; }
+  .sound:active { transform: scale(.94); background: var(--panel-hi); }
+  .sound .emoji { font-size: 30px; line-height: 1; height: 32px; display: flex; align-items: center; }
+  .sound .emoji img { width: 32px; height: 32px; }
+  .sound .name { font-size: 13px; font-weight: 600; text-align: center; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .sound.ok { background: color-mix(in srgb, var(--ok) 35%, var(--panel)); }
+  .sound.bad { background: color-mix(in srgb, var(--bad) 35%, var(--panel)); }
+
+  .empty { color: var(--muted); padding: 24px 4px; text-align: center; }
+  #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px);
+    transform: translate(-50%, 20px); opacity: 0; transition: .2s; background: var(--bad); color: #fff;
+    padding: 10px 16px; border-radius: 12px; font-weight: 600; max-width: 90vw; text-align: center;
+    pointer-events: none; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+  <header>
+    <div class="status"><div class="dot" id="dot"></div><span id="where">Connecting…</span></div>
+    <button class="pill" id="voiceBtn">Leave</button>
+    <button class="pill" id="refreshBtn" aria-label="Reload sounds">↻</button>
+  </header>
+
+  <input type="search" id="filter" placeholder="Search sounds" autocomplete="off">
+
+  <h2>Server sounds</h2>
+  <div class="grid" id="serverGrid"></div>
+
+  <details id="defaultsBox">
+    <summary>Discord defaults</summary>
+    <div class="grid" id="defaultGrid"></div>
+  </details>
+
+  <div id="toast"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let sounds = [];
+  let autoFollow = true;
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  async function call(method, url) {
+    const res = await fetch(url, { method });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function button(s) {
+    const b = document.createElement("button");
+    b.className = "sound";
+    b.dataset.name = s.name.toLowerCase();
+    const emoji = document.createElement("div");
+    emoji.className = "emoji";
+    if (s.emoji_url) {
+      const img = document.createElement("img");
+      img.src = s.emoji_url; img.alt = "";
+      emoji.appendChild(img);
+    } else {
+      emoji.textContent = s.emoji || "🔊";
+    }
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = s.name;
+    b.append(emoji, name);
+    b.addEventListener("click", () => play(s, b));
+    return b;
+  }
+
+  async function play(s, b) {
+    try {
+      await call("POST", `/api/play?id=${encodeURIComponent(s.id)}`);
+      flash(b, "ok");
+    } catch (e) {
+      flash(b, "bad");
+      toast(e.message);
+    }
+  }
+
+  function flash(b, cls) {
+    b.classList.add(cls);
+    setTimeout(() => b.classList.remove(cls), 450);
+  }
+
+  function render() {
+    const q = $("filter").value.trim().toLowerCase();
+    for (const [source, grid] of [["server", $("serverGrid")], ["default", $("defaultGrid")]]) {
+      grid.replaceChildren();
+      const list = sounds.filter((s) => s.source === source && (!q || s.name.toLowerCase().includes(q)));
+      for (const s of list) grid.appendChild(button(s));
+      if (!list.length) {
+        const e = document.createElement("div");
+        e.className = "empty";
+        e.textContent = q ? "No matches" : "No sounds";
+        grid.appendChild(e);
+      }
+    }
+    if (q) $("defaultsBox").open = true;
+    $("defaultsBox").hidden = !sounds.some((s) => s.source === "default");
+  }
+
+  async function loadSounds(refresh = false) {
+    try {
+      const data = await call("GET", "/api/sounds" + (refresh ? "?refresh=1" : ""));
+      sounds = data.sounds;
+      render();
+    } catch (e) {
+      toast("Couldn't load sounds: " + e.message);
+    }
+  }
+
+  async function refreshStatus() {
+    try {
+      const s = await call("GET", "/api/status");
+      autoFollow = s.auto_follow;
+      $("dot").classList.toggle("on", !!s.channel);
+      $("where").classList.toggle("on", !!s.channel);
+      $("where").textContent = s.channel ? `In #${s.channel}`
+        : !s.ready ? "Bot starting…"
+        : autoFollow ? "Waiting for you to join voice" : "Paused";
+      $("voiceBtn").textContent = autoFollow ? "Leave" : "Join";
+    } catch {
+      $("dot").classList.remove("on");
+      $("where").classList.remove("on");
+      $("where").textContent = "Can't reach the Pi";
+    }
+  }
+
+  $("voiceBtn").addEventListener("click", async () => {
+    try {
+      await call("POST", autoFollow ? "/api/leave" : "/api/join");
+    } catch (e) { toast(e.message); }
+    refreshStatus();
+  });
+  $("refreshBtn").addEventListener("click", () => loadSounds(true));
+  $("filter").addEventListener("input", render);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+
+  loadSounds();
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>
