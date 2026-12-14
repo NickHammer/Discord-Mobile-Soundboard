@@ -89,6 +89,8 @@ class SoundboardBot(discord.Client):
         self.rest: aiohttp.ClientSession | None = None
         self.sounds: list[dict] = []
         self.auto_follow = True
+        # Name of the owner's channel when the bot lacks permission to join it
+        self.blocked_channel: str | None = None
         self._voice_lock = asyncio.Lock()
         self._web_runner: web.AppRunner | None = None
 
@@ -156,6 +158,18 @@ class SoundboardBot(discord.Client):
                 await vc.disconnect(force=True)
                 vc = None
             target = self.owner_channel() if self.auto_follow else None
+
+            missing = missing_permissions(target, guild.me) if target else []
+            if missing:
+                # Joining would just hang until discord.py's 30 s timeout, holding
+                # the lock. Skip it, and leave any channel we're in so sounds
+                # don't play somewhere the owner isn't.
+                if self.blocked_channel != target.name:
+                    log.warning("No access to #%s (missing: %s)", target.name, ", ".join(missing))
+                self.blocked_channel = target.name
+                target = None
+            else:
+                self.blocked_channel = None
 
             if target is None:
                 if vc:
@@ -243,6 +257,17 @@ class SoundboardBot(discord.Client):
         log.info("Played %s in #%s", sound["name"], channel.name)
 
 
+REQUIRED_PERMISSIONS = ("view_channel", "connect", "speak", "use_soundboard")
+
+
+def missing_permissions(channel, member) -> list[str]:
+    """Voice permissions the bot lacks in channel (empty list = good to go)."""
+    if member is None:
+        return []  # can't tell; let the connect attempt decide
+    perms = channel.permissions_for(member)
+    return [p for p in REQUIRED_PERMISSIONS if not getattr(perms, p)]
+
+
 def format_sound(s: dict, source: str) -> dict:
     emoji_id = s.get("emoji_id")
     return {
@@ -272,6 +297,7 @@ async def start_web_server(bot: SoundboardBot) -> web.AppRunner:
         return web.json_response({
             "ready": bot.is_ready(),
             "auto_follow": bot.auto_follow,
+            "blocked": bot.blocked_channel,
             "channel": channel.name if channel else None,
         })
 
@@ -295,6 +321,9 @@ async def start_web_server(bot: SoundboardBot) -> web.AppRunner:
         try:
             await bot.play(sound)
         except NotInVoice:
+            if bot.blocked_channel:
+                return web.json_response(
+                    {"error": f"Bot has no access to #{bot.blocked_channel}"}, status=409)
             return web.json_response({"error": "You're not in a voice channel on the server"}, status=409)
         except DiscordAPIError as e:
             return web.json_response({"error": str(e)}, status=502)

@@ -1,4 +1,15 @@
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Python
 .venv/
 __pycache__/
 *.pyc
+
+# Local tooling
+.claude/settings.local.json
+.vscode/
+.idea/
+*.log

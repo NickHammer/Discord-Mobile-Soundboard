@@ -175,6 +175,7 @@
       $("where").classList.toggle("on", !!s.channel);
       $("where").textContent = s.channel ? `In #${s.channel}`
         : !s.ready ? "Bot starting…"
+        : s.blocked ? `No access to #${s.blocked}`
         : autoFollow ? "Waiting for you to join voice" : "Paused";
       $("voiceBtn").textContent = autoFollow ? "Leave" : "Join";
     } catch {

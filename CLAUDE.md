@@ -31,9 +31,9 @@ AHK on Windows ─┘                 (discord.py bot + aiohttp web server, one 
 | Route | Purpose |
 |---|---|
 | `GET /` | Phone page (`static/index.html`) |
-| `GET /api/status` | `{ready, auto_follow, channel}` |
+| `GET /api/status` | `{ready, auto_follow, channel, blocked}` (`blocked`: name of your channel if the bot lacks permission to join it) |
 | `GET /api/sounds[?refresh=1]` | `{sounds: [{id, name, emoji, emoji_url, source, guild_id}]}` |
-| `POST /api/play?id=` / `?name=` / plain-text body | Play a sound. Errors: 404 unknown sound, 409 owner not in voice, 502 Discord error |
+| `POST /api/play?id=` / `?name=` / plain-text body | Play a sound. Errors: 404 unknown sound, 409 owner not in voice or bot has no access, 502 Discord error or unreachable |
 | `POST /api/join` / `POST /api/leave` | Turn auto-follow on or off |
 
 ## Files
@@ -70,14 +70,18 @@ AHK on Windows ─┘                 (discord.py bot + aiohttp web server, one 
 
 ## Status
 
-- All files are drafted. The web routes pass a stub-bot harness (fake Discord API) on Windows. Nothing has run against real Discord or on the Pi yet.
-- Things to verify on the first real run:
-  1. The bot connects to voice. This is the main risk, because of DAVE support in the installed discord.py.
-  2. The play endpoint works with a default sound and with a server sound.
-  3. Auto-follow works when joining, moving and leaving.
-  4. The phone page works on iPhone Safari and when added to the home screen.
-  5. The AHK script reaches `raspberrypi.local`. If mDNS doesn't resolve on Windows, fall back to the Pi's IP.
+- **Windows smoke test passed (2026-12-14)** against the real server, with discord.py 2.7.1 on Python 3.12:
+  - Voice connect with DAVE works.
+  - Default and server sounds play.
+  - Auto-follow works on join, move and leave.
+  - The phone page works in a desktop browser.
+- **Not deployed to the Pi yet.** Still to verify there:
+  1. The phone page on iPhone Safari and from the home screen.
+  2. The AHK script reaches `raspberrypi.local`. If mDNS doesn't resolve on Windows, fall back to the Pi's IP.
 - The sound names in the AHK script are placeholders and need replacing with real names from the server.
+- **Nick's voice channels are mostly private.** The bot needs View Channel, Connect, Speak and Use Soundboard on each one, ideally granted at category level.
+  - Without them, the voice handshake hangs until discord.py's 30 s timeout. `follow_owner` therefore checks `permissions_for(guild.me)` first, skips the channel, and reports it as `blocked` in `/api/status`.
+  - Inaccessible channels show up in logs as `#___hidden___`.
 
 ## Setup (for reference)
 
