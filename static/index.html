@@ -88,6 +88,7 @@
   const $ = (id) => document.getElementById(id);
   let sounds = [];
   let autoFollow = true;
+  let soundsVersion = null;
 
   function toast(msg) {
     const t = $("toast");
@@ -171,6 +172,9 @@
     try {
       const s = await call("GET", "/api/status");
       autoFollow = s.auto_follow;
+      // The bot bumps sounds_version when the soundboard changes in Discord
+      if (soundsVersion !== null && s.sounds_version !== soundsVersion) loadSounds();
+      soundsVersion = s.sounds_version;
       $("dot").classList.toggle("on", !!s.channel);
       $("where").classList.toggle("on", !!s.channel);
       $("where").textContent = s.channel ? `In #${s.channel}`

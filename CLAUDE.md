@@ -31,7 +31,7 @@ AHK on Windows ─┘                 (discord.py bot + aiohttp web server, one 
 | Route | Purpose |
 |---|---|
 | `GET /` | Phone page (`static/index.html`) |
-| `GET /api/status` | `{ready, auto_follow, channel, blocked}` (`blocked`: name of your channel if the bot lacks permission to join it) |
+| `GET /api/status` | `{ready, auto_follow, channel, blocked, sounds_version}` (`blocked`: name of your channel if the bot lacks permission to join it; `sounds_version` bumps when the sound list changes, and the page reloads its buttons when it does) |
 | `GET /api/sounds[?refresh=1]` | `{sounds: [{id, name, emoji, emoji_url, source, guild_id}]}` |
 | `POST /api/play?id=` / `?name=` / plain-text body | Play a sound. Errors: 404 unknown sound, 409 owner not in voice or bot has no access, 502 Discord error or unreachable |
 | `POST /api/join` / `POST /api/leave` | Turn auto-follow on or off |
@@ -65,7 +65,7 @@ AHK on Windows ─┘                 (discord.py bot + aiohttp web server, one 
 - **DAVE end-to-end encryption has been required for every voice connection since March 2026.** If `channel.connect()` fails or hangs, suspect discord.py's voice extras or version first.
 - **Sounds play under the bot's name, not Nick's.** That's expected.
 - **Never use a user account token (self-botting).** It's against Discord's terms and puts Nick's account at risk.
-- **Intents:** `guilds` + `voice_states` only, with no privileged intents. discord.py caches members who are in voice when the voice_states intent is on, and that's enough to find the owner.
+- **Intents:** `guilds`, `voice_states` and `expressions`, with no privileged intents. discord.py caches members who are in voice when the voice_states intent is on, and that's enough to find the owner. `expressions` delivers soundboard create/update/delete events, which trigger a sound-list reload.
 - **Soundboard cooldowns or rate limits** come back as Discord 429s. They show up as 502 errors from `/api/play`, and the page shows them as a toast.
 
 ## Status

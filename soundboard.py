@@ -84,10 +84,16 @@ class SoundboardBot(discord.Client):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.voice_states = True
+        # Soundboard create/update/delete events, so new uploads show up
+        # without a manual refresh. Not privileged either.
+        intents.expressions = True
         super().__init__(intents=intents)
 
         self.rest: aiohttp.ClientSession | None = None
         self.sounds: list[dict] = []
+        # Bumped whenever the sound list changes; the page polls it via
+        # /api/status and reloads its buttons when it moves.
+        self.sounds_version = 0
         self.auto_follow = True
         # Name of the owner's channel when the bot lacks permission to join it
         self.blocked_channel: str | None = None
@@ -121,6 +127,26 @@ class SoundboardBot(discord.Client):
         except Exception:
             log.exception("Could not load soundboard sounds")
         await self.follow_owner()
+
+    # ---- soundboard changes ----------------------------------------------
+
+    async def _sounds_changed(self, sound) -> None:
+        if sound.guild is None or sound.guild.id != GUILD_ID:
+            return
+        log.info("Soundboard changed (%s), reloading sounds", sound.name)
+        try:
+            await self.refresh_sounds()
+        except Exception:
+            log.exception("Could not reload soundboard sounds")
+
+    async def on_soundboard_sound_create(self, sound) -> None:
+        await self._sounds_changed(sound)
+
+    async def on_soundboard_sound_update(self, _before, after) -> None:
+        await self._sounds_changed(after)
+
+    async def on_soundboard_sound_delete(self, sound) -> None:
+        await self._sounds_changed(sound)
 
     async def on_voice_state_update(self, member, before, after) -> None:
         if before.channel == after.channel:
@@ -228,6 +254,8 @@ class SoundboardBot(discord.Client):
             for s in await self.api("GET", "/soundboard-default-sounds") or []:
                 sounds.append(format_sound(s, "default"))
 
+        if sounds != self.sounds:
+            self.sounds_version += 1
         self.sounds = sounds
         log.info("Loaded %d sounds", len(sounds))
 
@@ -298,6 +326,7 @@ async def start_web_server(bot: SoundboardBot) -> web.AppRunner:
             "ready": bot.is_ready(),
             "auto_follow": bot.auto_follow,
             "blocked": bot.blocked_channel,
+            "sounds_version": bot.sounds_version,
             "channel": channel.name if channel else None,
         })
 
